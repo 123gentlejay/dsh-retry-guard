@@ -2,7 +2,7 @@
 
 网络已经恢复，DSH 却还要等几分钟才重试？这个非官方 Host 插件会缩短特定网络错误后的本地倒计时。**只调整等待，不增加重试次数，也不缩短单次请求的超时时间。**
 
-适用范围：DSH Desktop **0.3.0-rc.4**、`dsh-plugin-subscriptions` **0.11.1** 的 `codex` 路由、普通重试模式。其他路由不处理。插件按已验证的宿主版本精确声明兼容性。
+适用范围：DSH Desktop **0.3.0-rc.4**，仅处理普通重试模式的 `codex` 路由。按 `dsh-plugin-subscriptions` **0.11.1** 的错误格式和策略适配，用真实宿主重试执行器做了离线模拟，未连接模型服务。插件限定宿主版本，但不核验路由来源；其他提供同名路由的版本也可能命中，未经验证。
 
 ## 什么时候适合用
 
@@ -18,13 +18,13 @@
 ## 安装与停用
 
 1. 从本项目下载源码 ZIP 并解压到固定位置，或解开安装包使用其中的 `package` 目录。无需构建或安装依赖。
-2. 在 DSH 的「插件 → 添加插件」中选择含 `package.json` 的本地目录，或请 DSH 助手用插件管理器安装该绝对目录。确认包名是 **`@123gentlejay/dsh-retry-guard`**，不要安装不带作者前缀的同名包。避免同时启用其他修改相同重试事件的插件。
-3. 在插件列表确认「Retry Guard · 断网重试」已启用。按宿主提示决定是否重启。保留本地目录，安装可能使用链接。
+2. 打开 DSH「插件 → 添加插件」，在包名框粘贴含 `package.json` 的目录的**绝对路径**，点击安装。请用路径，不要输入包名。核对解析结果是 **`@123gentlejay/dsh-retry-guard`**；不带作者前缀的同名包是另一个项目。避免同时启用其他修改相同重试事件的插件。
+3. 安装完成点「立即启用」，直接关闭对话框会保持停用。按宿主提示决定是否重启。确认「Retry Guard · 断网重试」开关已打开且没有「未运行」标记。启用后自动生效，无独立操作按钮。保留本地目录，安装可能使用链接。
 4. 在插件列表禁用或卸载即可恢复原策略。已经开始的倒计时不会被取消。
 
 ## 可选配置
 
-默认无需配置。如希望保留更长的恢复窗口，可在当前 DSH 配置档的 `cordis.patch.yml` 中为现有条目覆盖配置（不是再次插入插件）：
+默认无需配置。如希望保留更长的恢复窗口，可在当前 DSH 配置档的 `cordis.patch.yml`（不是解压目录中的同名文件）中覆盖设置。若同一 `id` 已存在，将 `config` 合入该项，保留已有的 `disabled` 等字段：
 
 ```yaml
 - id: gentlejay-retry-guard
@@ -32,7 +32,7 @@
     maxLocalDelayMs: 20000
 ```
 
-单位为毫秒，允许 10000–60000 的整数，默认 10000。错误值会拒绝加载；删除该覆盖项恢复默认。修改后重新加载配置或重启 DSH。
+单位为毫秒，允许 10000–60000 的整数，默认 10000。错误值会拒绝加载。恢复默认或卸载后清理时，只移除自己添加的配置，保留原有开关设置。修改后重新加载配置或重启 DSH。
 
 这里的数值是**长等待的替换值**，不是所有倒计时的硬上限。只有下一次原生退避在计入随机抖动后最短也达到设置值时才替换，以免把短等待拉长。例如设置 15000 时，16 秒基准的原生等待可能短至 12.8 秒，因此这一轮仍保留原策略。
 
@@ -55,7 +55,7 @@ $env:ELECTRON_RUN_AS_NODE='1'
 
 ## English quick start
 
-An independent DSH Host plugin for the `codex` route in normal mode. Tested with DSH Desktop 0.3.0-rc.4 and `dsh-plugin-subscriptions` 0.11.1. Extract the archive and install the directory containing `package.json` via **Plugins → Add plugin**. Keep it in place. Verify the scoped name `@123gentlejay/dsh-retry-guard`.
+An independent DSH Host plugin for the `codex` route in normal mode. Tested offline with the DSH Desktop 0.3.0-rc.4 retry executor and simulated events based on `dsh-plugin-subscriptions` 0.11.1. The adapter version is not checked at runtime. Extract the archive, open **Plugins → Add plugin**, and paste the absolute path of the directory containing `package.json` into the package field. Verify `@123gentlejay/dsh-retry-guard`, install and select **Enable now**. Keep the directory in place.
 
 Recognized transport failures get shorter long waits, not extra attempts. The default replacement is 10 seconds; `maxLocalDelayMs` accepts integers from 10000 to 60000. The host still handles cancellation, HTTP errors and explicit wait hints. A long outage may exhaust the budget sooner. The host can record a local hint as `providerRetryAfterMs`. Disable the plugin to restore native behavior for future waits.
 

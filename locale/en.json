@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Retry Guard · network backoff",
-    "description": "Shortens long waits after recognized transport errors on the codex route. Default: 10 seconds. Keeps server hints and retry counts intact. Long outages can exhaust retries sooner."
+    "description": "Runs automatically without a separate button. Shortens long waits for recognized codex transport errors in normal mode (default: 10 seconds). Preserves server hints and retry counts. Long outages can exhaust retries sooner."
   }
 }

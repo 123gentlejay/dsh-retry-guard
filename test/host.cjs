@@ -14,7 +14,7 @@ const policy = {
     'RATE_LIMIT','SERVER','TIMEOUT','TRANSPORT'],
 };
 
-async function run(config, failures, cancel = false) {
+async function run(config, failures, cancelAt = 0) {
   const bus = new Context();
   const controller = new AbortController();
   const events = [], waits = [], actions = [];
@@ -42,7 +42,7 @@ async function run(config, failures, cancel = false) {
   try {
     global.setTimeout = (callback,ms) => {
       waits.push(ms / 1000);
-      queueMicrotask(cancel ? ()=>controller.abort() : callback);
+      queueMicrotask(waits.length === cancelAt ? ()=>controller.abort() : callback);
       return 0;
     };
     const step = {turn:1, step:1};
@@ -58,7 +58,7 @@ async function run(config, failures, cancel = false) {
     const scheduled = events.filter(e=>e.type==='llm/retry');
     assert.equal(new Set(scheduled.map(e=>e.data.retryId)).size,1);
     assert.equal(scheduled.length,waits.length);
-    assert.equal(events.filter(e=>e.type==='llm/retry-started').length,cancel ? 0 : waits.length);
+    assert.equal(events.filter(e=>e.type==='llm/retry-started').length,waits.length - Number(controller.signal.aborted));
     return {waits,actions};
   } finally {
     global.setTimeout = timer;
@@ -81,7 +81,10 @@ async function check() {
   ]);
   assert.deepEqual(mixed.waits,[1,2,4,8,16,32,87,33,256,20]);
   assert.deepEqual(mixed.actions,baseline.actions);
-  assert.deepEqual((await run({},[{}],true)).actions,[undefined]);
+  assert.deepEqual((await run({},[{}],1)).actions,[undefined]);
+  const cancelled = await run({},chain.slice(0,5),5);
+  assert.deepEqual(cancelled.waits,[1,2,4,8,10]);
+  assert.deepEqual(cancelled.actions,['retry','retry','retry','retry',undefined]);
   console.log('PASS: native',baseline.waits,'guarded',guarded.waits,'mixed',mixed.waits,'and cancellation');
 }
 check().catch(error=>{ console.error(error); process.exitCode = 1; });
