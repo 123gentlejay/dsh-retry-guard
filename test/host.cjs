@@ -1,0 +1,87 @@
+// Offline integration: actual Cordis waterfall and DSH executor, in-memory
+// session, deterministic jitter and virtual timers. Run in a dedicated process.
+const assert = require('node:assert/strict');
+const root = process.env.DSH_INSTALL_DIR;
+if (!root) throw Error('Set DSH_INSTALL_DIR to the installed @deepseek-ai/dsh package');
+const load = id => require(require.resolve(`@deepseek-ai/${id}`, {paths:[root]}));
+const {Context} = load('cordis');
+const {agentEvents} = load('dsh-agent');
+const retry = load('dsh-llm-retry');
+const guard = require('../index.js');
+const policy = {
+  mode:'normal', maxRetries:10, initialDelayMs:1000, maxDelayMs:21600000,
+  jitterRatio:0.2, retryableCodes:['EMPTY_RESPONSE','INVALID_TOOL_ARGUMENTS',
+    'RATE_LIMIT','SERVER','TIMEOUT','TRANSPORT'],
+};
+
+async function run(config, failures, cancel = false) {
+  const bus = new Context();
+  const controller = new AbortController();
+  const events = [], waits = [], actions = [];
+  let projection, state;
+  const session = {
+    get seq() { return events.length; },
+    async readEvents(start,end) { return events.slice(start,end); },
+    append(type,data) {
+      const event = {type, data:structuredClone(data), seq:events.length};
+      events.push(event);
+      state = projection.apply(state,event);
+      return event;
+    },
+  };
+  const dispatch = agentEvents(bus, {session}, {});
+  await retry.apply({on:bus.on.bind(bus), effect:bus.effect.bind(bus), fiber:bus.fiber,
+    sessionProjections:{async register(def) {
+      projection = def;
+      state = def.init();
+      return {stateOf:()=>state};
+    }},
+  }, {}, {random:()=>0.5});
+  if (config) guard.apply(bus,config);
+  const timer = global.setTimeout;
+  try {
+    global.setTimeout = (callback,ms) => {
+      waits.push(ms / 1000);
+      queueMicrotask(cancel ? ()=>controller.abort() : callback);
+      return 0;
+    };
+    const step = {turn:1, step:1};
+    session.append('step/start',step);
+    for (const fields of failures) {
+      session.append('assistant/attempt', {...step,stream:[]});
+      const failure = Object.freeze({code:'TRANSPORT',message:'codex API request failed',...fields});
+      const result = await dispatch.waterfall('agent/request-error', {
+        ...step, provider:'codex', retryPolicy:policy, failure, signal:controller.signal,
+      }, async()=>undefined);
+      actions.push(result?.kind);
+    }
+    const scheduled = events.filter(e=>e.type==='llm/retry');
+    assert.equal(new Set(scheduled.map(e=>e.data.retryId)).size,1);
+    assert.equal(scheduled.length,waits.length);
+    assert.equal(events.filter(e=>e.type==='llm/retry-started').length,cancel ? 0 : waits.length);
+    return {waits,actions};
+  } finally {
+    global.setTimeout = timer;
+    await bus.fiber.dispose();
+  }
+}
+
+async function check() {
+  const chain = Array(11).fill({});
+  const baseline = await run(null,chain);
+  const guarded = await run({},chain);
+  assert.deepEqual(baseline.waits,[1,2,4,8,16,32,64,128,256,512]);
+  assert.deepEqual(guarded.waits,[1,2,4,8,10,10,10,10,10,10]);
+  assert.deepEqual(guarded.actions,[...Array(10).fill('retry'),undefined]);
+  assert.deepEqual(guarded.actions,baseline.actions);
+  const mixed = await run({maxLocalDelayMs:20000}, [
+    {},{},{},{},{message:'Pool member unavailable under account preferences'},
+    {message:'cooling down'}, {status:429,code:'RATE_LIMIT',providerRetryAfterMs:87000},
+    {providerRetryAfterMs:33000}, {code:'SERVER',status:503}, {}, {},
+  ]);
+  assert.deepEqual(mixed.waits,[1,2,4,8,16,32,87,33,256,20]);
+  assert.deepEqual(mixed.actions,baseline.actions);
+  assert.deepEqual((await run({},[{}],true)).actions,[undefined]);
+  console.log('PASS: native',baseline.waits,'guarded',guarded.waits,'mixed',mixed.waits,'and cancellation');
+}
+check().catch(error=>{ console.error(error); process.exitCode = 1; });
