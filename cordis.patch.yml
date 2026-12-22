@@ -1,0 +1,4 @@
+- insert:
+    - id: gentlejay-retry-guard
+      name: '@123gentlejay/dsh-retry-guard'
+      config: {}
