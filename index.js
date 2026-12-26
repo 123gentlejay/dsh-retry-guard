@@ -1,3 +1,5 @@
+import {observe} from './diagnostics.js';
+
 export const name = 'gentlejay-retry-guard';
 export const inject = ['agents'];
 
@@ -42,12 +44,14 @@ async function shouldShorten({agent, turn, step, provider, retryPolicy: p}, cap)
   return false;
 }
 
-export function apply(ctx, {maxLocalDelayMs: cap = 10000} = {}) {
+export function apply(ctx, {maxLocalDelayMs: cap = 10000, diagnostics = false} = {}) {
   if (!Number.isInteger(cap) || cap < 10000 || cap > 60000) {
     throw new RangeError('maxLocalDelayMs must be an integer from 10000 to 60000');
   }
+  if (typeof diagnostics !== 'boolean') throw new TypeError('diagnostics must be boolean');
+  const flush = diagnostics ? observe(ctx, networkMessages) : undefined;
   let active = true;
-  ctx.effect(() => () => { active = false; });
+  ctx.effect(() => () => { active = false; return flush?.(); });
   ctx.on('agent/request-error', async (payload, next) => {
     if (!active || !eligible(payload, cap)) return next();
     const original = payload.failure;

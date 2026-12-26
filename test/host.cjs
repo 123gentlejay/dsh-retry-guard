@@ -26,6 +26,7 @@ async function run(config, failures, cancelAt = 0) {
       const event = {type, data:structuredClone(data), seq:events.length};
       events.push(event);
       state = projection.apply(state,event);
+      bus.emit('session/event',session,event);
       return event;
     },
   };
@@ -67,6 +68,19 @@ async function run(config, failures, cancelAt = 0) {
 }
 
 async function check() {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  process.env.LOCALAPPDATA = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'guard-host-'));
+  const proxy = {code:'SERVER',status:502,providerRetryAfterMs:60000,
+    message:'acp-proxy failure: proxy-reset ECONNRESET chatgpt.com'};
+  const circuit = {...proxy,status:503,message:'acp-proxy failure: proxy-reset chatgpt.com (circuit open, next probe +60s)'};
+  const incident = [proxy,circuit,proxy,circuit,proxy,{},proxy,circuit,proxy,proxy,proxy];
+  const traced = await run({diagnostics:true,maxLocalDelayMs:20000},incident);
+  assert.deepEqual(traced,await run({maxLocalDelayMs:20000},incident));
+  assert.deepEqual(traced.waits,[60,60,60,60,60,20,60,60,60,60]);
+  const rows = fs.readFileSync(path.join(process.env.LOCALAPPDATA,'dsh-retry-guard','events.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(rows.map(r=>r.failures),[1,1,2,2,3,4,5,5,6,7]);
+  console.log('PASS: ACP counts, preserved hints, diagnostics on/off parity, no terminal record');
   const chain = Array(11).fill({});
   const baseline = await run(null,chain);
   const guarded = await run({},chain);

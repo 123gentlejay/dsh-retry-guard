@@ -1,12 +1,12 @@
 {
   "name": "@123gentlejay/dsh-retry-guard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Shorten long local waits after recognized transport errors on DSH's codex route.",
   "license": "MIT",
   "type": "module",
-  "engines": { "dsh": "0.3.0-rc.4" },
+  "engines": { "dsh": "0.3.0-rc.4 || 0.3.0-rc.5" },
   "exports": { ".": "./index.js", "./icon": "./icon.svg", "./locale/*.json": "./locale/*.json" },
-  "files": ["index.js", "cordis.patch.yml", "icon.svg", "locale/en.json", "locale/zh.json", "README.md", "LICENSE"],
-  "scripts": { "test": "node --test test/guard.test.js" },
+  "files": ["index.js", "diagnostics.js", "cordis.patch.yml", "icon.svg", "locale/en.json", "locale/zh.json", "README.md", "LICENSE"],
+  "scripts": { "test": "node --test test/guard.test.js test/diagnostics.test.js" },
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
 }
